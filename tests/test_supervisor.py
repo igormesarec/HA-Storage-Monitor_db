@@ -124,6 +124,15 @@ def test_supervisor_permission_failure_is_unavailable(monkeypatch):
     assert "permission denied" in usage.detail
 
 
+def test_malformed_typed_response_is_unavailable(monkeypatch):
+    _install_hassio_client(monkeypatch, lambda _hass: _client(None))
+    usage = asyncio.run(get_influx_usage(object(), SLUG))
+
+    assert usage.size is None
+    assert usage.status == "unavailable"
+    assert "malformed" in usage.detail
+
+
 def test_integration_source_has_no_deprecated_supervisor_http_path():
     supervisor = (INTEGRATION / "supervisor.py").read_text(encoding="utf-8")
     runtime = (INTEGRATION / "__init__.py").read_text(encoding="utf-8")

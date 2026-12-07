@@ -20,34 +20,59 @@ class SupervisorUsage:
 
 def extract_addon_usage(disk_usage: DiskUsage, slug: str) -> SupervisorUsage:
     """Return one exact app subtree from a typed Supervisor disk-usage tree."""
-    children = disk_usage.children
+    try:
+        children = disk_usage.children
+    except AttributeError:
+        return SupervisorUsage(
+            None, "unavailable", "Supervisor disk-usage response malformed")
     if not isinstance(children, list):
         return SupervisorUsage(
             None, "unavailable",
             "Supervisor disk children missing or malformed")
-    addons = next(
-        (node for node in children
-         if node.id in ("addons_data", "apps_data")),
-        None,
-    )
-    if addons is None:
+    try:
+        addon_groups = [
+            node for node in children
+            if node.id in ("addons_data", "apps_data")
+        ]
+    except AttributeError:
+        return SupervisorUsage(
+            None, "unavailable", "Supervisor disk child malformed")
+    if not addon_groups:
         return SupervisorUsage(
             None, "unavailable",
             "apps_data/addons_data breakdown missing; depth/permissions may be insufficient")
-    addon_children = addons.children
+    if len(addon_groups) != 1:
+        return SupervisorUsage(
+            None, "unavailable",
+            "Supervisor app-data breakdown is ambiguous")
+    addons = addon_groups[0]
+    try:
+        addon_children = addons.children
+    except AttributeError:
+        return SupervisorUsage(
+            None, "unavailable",
+            "Per-add-on disk breakdown missing or malformed")
     if not isinstance(addon_children, list):
         return SupervisorUsage(
             None, "unavailable",
             "Per-add-on disk breakdown missing or malformed")
-    matching = [
-        node for node in addon_children
-        if str(node.id).split("/")[-1] == slug
-    ]
+    try:
+        matching = [
+            node for node in addon_children
+            if str(node.id).split("/")[-1] == slug
+        ]
+    except AttributeError:
+        return SupervisorUsage(
+            None, "unavailable", "Per-add-on disk child malformed")
     if len(matching) != 1:
         return SupervisorUsage(
             None, "unavailable",
             f"Exact add-on {slug} not present in Supervisor breakdown")
-    value = matching[0].used_bytes
+    try:
+        value = matching[0].used_bytes
+    except AttributeError:
+        return SupervisorUsage(
+            None, "unavailable", "No numeric used_bytes for add-on")
     if type(value) is not int or value < 0:
         return SupervisorUsage(
             None, "unavailable", "No numeric used_bytes for add-on")

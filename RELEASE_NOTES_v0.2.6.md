@@ -24,12 +24,21 @@ runs as an app. It now permits only the Supervisor socket transport and exits
 without a request when that socket is unavailable; it never falls back to a
 Supervisor token.
 
-Offline tests cover typed responses, exact subtree isolation, missing
-Supervisor, timeout and permission failures, and the absence of the deprecated
-HTTP path. Home Assistant 2026.12.0 already supplies `get_supervisor_client`
-and `aiohasupervisor 0.11.0`, whose `HostClient.get_disk_usage()` returns the
-typed `DiskUsage` model used here. The documented 2027.6 token-over-network
-removal therefore does not affect this integration path.
+Offline tests cover typed responses, exact subtree isolation, ambiguous parent
+or app identifiers, malformed responses, missing Supervisor, timeout and
+permission failures, and the absence of the deprecated HTTP path. CI installs
+and exercises the real `DiskUsage` model from both `aiohasupervisor 0.6.0` and
+`0.11.0`.
+
+`get_supervisor_client(hass)` has been available since Home Assistant Core
+2024.10.0. The user's confirmed Core 2026.10.4 pins `aiohasupervisor 0.6.0`,
+whose `HostClient.get_disk_usage(max_depth)` returns the same typed
+`DiskUsage(id, used_bytes, children)` structure used by current Core 2026.12.0
+and `aiohasupervisor 0.11.0`. In 2026.10.4, Home Assistant still owns and
+selects its then-current authenticated Supervisor transport; Storage Monitor
+does not read or retain that credential. The documented 2027.6 token-over-
+network removal therefore does not require another Storage Monitor transport
+change.
 
 This remains a beta. After separate approval, install it through the existing
 controlled HACS workflow and perform one controlled Home Assistant Core

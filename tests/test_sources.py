@@ -92,6 +92,11 @@ def test_supervisor_malformed_or_ambiguous_usage_fails_closed():
     duplicate=FakeDiskUsage("default",3,[FakeDiskUsage("apps_data",3,[
         FakeDiskUsage(slug,1),FakeDiskUsage('path/'+slug,2)])])
     assert extract_addon_usage(duplicate,slug).status=='unavailable'
+    duplicate_groups=FakeDiskUsage("default",3,[
+        FakeDiskUsage("apps_data",2,[FakeDiskUsage(slug,2)]),
+        FakeDiskUsage("addons_data",1,[FakeDiskUsage(slug,1)])])
+    assert extract_addon_usage(duplicate_groups,slug).status=='unavailable'
+    assert extract_addon_usage(None,slug).status=='unavailable'
 
 
 def test_generic_sqlite_wal_shm_are_included(tmp_path):
