@@ -10,7 +10,6 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN, DEFAULT_INFLUX_SLUG, ALARM_HOURS, GROWTH_SOURCES, resolved_options
@@ -206,7 +205,7 @@ class StorageMonitor:
             if fetch_influx:
                 try:
                     usage=await get_influx_usage(
-                        async_get_clientsession(self.hass),DEFAULT_INFLUX_SLUG)
+                        self.hass,DEFAULT_INFLUX_SLUG)
                     current=Sample(hour,"influx_addon",usage.size,usage.status,
                                    "supervisor_addons_data_total",
                                    now if usage.status=="ok" else None,

@@ -1,6 +1,6 @@
 # Home Assistant Storage Monitor
 
-**Independent prototype:** `0.2.5-beta.1` (8 November 2026)
+**Independent prototype:** `0.2.6-beta.1` (7 December 2026)
 
 ## Existing installation, DO NOT repeat completed work
 
@@ -16,7 +16,7 @@
 - `custom_components/ha_storage_monitor`: independently installable, read-only-source HA custom integration with UI config flow, admin-only websocket API, native Lovelace card, and own hourly SQLite snapshot history.
 - `engine.py`: 1-hour UTC-identity snapshots, 1y/2y/forever retention, persistent alerts/acknowledgments, strict growth threshold, and durable InfluxDB probe attempt/success metadata.
 - `sources.py`: Recorder main + WAL + SHM apparent/allocated file bytes, bounded generic SQLite file discovery (`*.db`, `*.sqlite`, `*.sqlite3`) in `/config` and `/config/.storage` at directory depth one, plus the explicitly authorized read-only Home Energy Intelligence database path; excludes Recorder and the monitor snapshot database, HA `/config` filesystem capacity.
-- `supervisor.py`: 6-hour interval Supervisor `GET /host/disks/default/usage?max_depth=2` for specific `a0d7b954_influxdb` subtree. Returns `unavailable`, **not zero**, without exact authorized size. Accepts `apps_data` and `addons_data` Supervisor IDs. This may represent other components in the same InfluxDB add-on, not solely TSM shard files.
+- `supervisor.py`: 6-hour interval typed Supervisor client call, `await client.host.get_disk_usage(max_depth=2)`, for the specific `a0d7b954_influxdb` subtree. Home Assistant supplies the supported socket transport through `get_supervisor_client(hass)`; this integration no longer reads a token or constructs a Supervisor HTTP request. It returns `unavailable`, **not zero**, without exact authorized size. It accepts `apps_data` and `addons_data` tree IDs. This may represent other components in the same InfluxDB app, not solely TSM shard files.
 - `writers.py`: optional bounded Recorder diagnostics, **disabled by default**. While disabled, Recorder is never opened for entity-writer queries and the dashboard reports `Recorder writer diagnostics disabled`, not zero rows. When explicitly enabled, one read-only query runs per local six-hour checkpoint with the existing timestamp index guard, 4-second progress budget, 500,000-row/5,000-entity/256-KiB payload caps, and compact counts stored in our own SQLite. The query streams indexed rows without SQL `GROUP BY` or a temporary grouping B-tree. No missed or pre-opt-in interval is queried retroactively. Dashboard ranking can select Top 20/50/100/500 from those completed monitor-owned summaries without another Recorder query.
 - `frontend/storage-monitor-card.js`: responsive seven-tab light/dark HA dashboard: Overview, Databases, Charts, Top Writers, Disk Usage, Alerts and Settings; real sampled history for 1/7/30/90 days; English/Slovenian switching; optional read-only display of the existing Recorder SQL sensor; no cloud dependencies. Top 100/500 writer rankings use fixed 50-entity pages; integration groupings are explicitly partial totals for the selected Top N.
 - Writer ranking pagination bounds entity rows transferred and rendered, not the server-side aggregation of retained summaries. Each selection reads at most 40 completed rows from the monitor's own `writer_windows` table; it never reads Recorder. An offline 32-window/600-entity synthetic run averaged 2.497 ms for Top 500 and produced an 8,741-byte 50-entity page before integration grouping. This is not an HA OS performance guarantee.
@@ -45,7 +45,7 @@ Let `S(t)` be source size in bytes at an actual observed UTC hour.
 
 - An intentionally deferred request is not a failed probe. Cached values keep the original successful timestamp; after seven hours they display as stale while explicitly waiting for the next eligible local checkpoint. Cache aging alone never activates the Influx measurement alert.
 - Every eligible attempt is reserved before the Supervisor request and its outcome is saved in the monitor SQLite. A failed authorization, timeout, unavailable response or unexpected exception increments a durable consecutive-failure count. Restarting inside the six-hour minimum neither scans nor increments the count.
-- If Home Assistant stops after reserving a probe but before saving its result, the attempt remains `in_progress` for a two-minute grace period (longer than the 65-second HTTP timeout) and is then durably classified as `interrupted`. It counts as one failed eligible attempt while remaining distinct from an HTTP/API failure. The original reservation still enforces the six-elapsed-hour minimum, and the previous genuine size and timestamp remain unchanged.
+- If Home Assistant stops after reserving a probe but before saving its result, the attempt remains `in_progress` for a two-minute grace period so a legitimately running client call or immediate restart is not declared abandoned, and is then durably classified as `interrupted`. It counts as one failed eligible attempt while remaining distinct from an API failure. The original reservation still enforces the six-elapsed-hour minimum, and the previous genuine size and timestamp remain unchanged.
 - The alert activates after **two consecutive failed eligible probe attempts**, or when a scheduled eligible checkpoint remains unrecorded for one full hour. Once active, it stays active until a genuine successful probe resets the counter. A success also dismisses only Storage Monitor's own `ha_storage_monitor_stale_influx_addon` persistent notification.
 - The notification reports the exact last successful and attempted timestamps, attempt outcome, measurement age, reason and next eligible checkpoint. It says only that Storage Monitor cannot verify add-on disk usage; it does not claim that the InfluxDB service stopped.
 
@@ -101,20 +101,25 @@ starts a new eight-elapsed-day learning period before growth alarms can use the
 new evidence, preventing silent mixing of pre-retirement and post-reactivation
 measurements.
 
-## Read-only capability probe, Terminal access verified, Core access pending
+## Read-only capability probe and app-context boundary
 
-A read-only Supervisor GET from Terminal & SSH succeeded on 2026-10-25. `capability-probe.sh` documents the same supported method and must not be run repeatedly without need. Terminal & SSH permissions may differ from Home Assistant Core, so Core access must still be validated after explicit installation approval.
+A token-authenticated read-only Supervisor GET from Terminal & SSH succeeded on 2026-10-25, but that historical test is not a supported Home Assistant Core integration transport and does not prove current Core access. Home Assistant ends token-over-network Supervisor calls in 2027.6. `capability-probe.sh` is now socket-only and makes no request when the Supervisor socket is unavailable. Terminal & SSH normally runs as a separate app without Core's socket, so failure there is expected and is not an integration capability test.
+
+The custom integration uses Home Assistant's `get_supervisor_client(hass)`. The API has been present since Home Assistant Core 2024.10.0. The user's confirmed Core 2026.10.4 pins `aiohasupervisor 0.6.0`; that exact release supports `host.get_disk_usage(max_depth=2)` and returns the typed `DiskUsage` tree used here. Current Core 2026.12.0 pins `aiohasupervisor 0.11.0` with the same contract. In Core 2026.10.4, Home Assistant itself still selects its then-current authenticated transport; the custom integration neither reads nor handles that credential. Future Core versions select the supported socket transport without a Storage Monitor change.
+
+`hassio` is an optional `after_dependencies` entry, not a mandatory dependency. Home Assistant waits for it when Supervisor is already scheduled to load, preventing the first Storage Monitor probe from racing Supervisor initialization. It does not force `hassio` to load on Core/Container installations, so Storage Monitor still loads and shows the protected InfluxDB source as unavailable. There is deliberately no custom token-based HTTP fallback.
 
 On supported Supervisor versions the response has top-level `apps_data` (newer) or `addons_data` (legacy). The subtree whose `id` ends exactly `a0d7b954_influxdb` must have a real numeric `used_bytes`. If absent, the dashboard must show `Unavailable`, not an inference from series count, InfluxQL, or a backup's size.
 
 API documentation:
+- https://www.home-assistant.io/more-info/supervisor-token/
 - https://contributors.home-assistant.io/apps/supervisor-api/host/
 - https://www.home-assistant.io/integrations/sql
 - https://contributors.home-assistant.io/data/guides/query-the-database/
 
 ## Limits and known gaps, deliberately not claimed as completed
 
-- On 2026-10-25, Terminal & SSH obtained a successful Supervisor API response for the exact InfluxDB add-on subtree: **7,287,276,210 bytes (6.79 GiB)**. This is add-on data usage, not TSM-only bytes. **Access from HA Core remains unverified.**
+- On 2026-10-25, Terminal & SSH obtained a successful Supervisor API response for the exact InfluxDB add-on subtree: **7,287,276,210 bytes (6.79 GiB)**. This is historical app-data usage, not TSM-only bytes. The new Home Assistant client path remains unverified on live HA OS.
 - Existing SQL sensor showed 5,247.2 MiB at the earlier check. Terminal & SSH separately showed a Recorder main file about 5.1 GiB, WAL 7.4 MiB and SHM 32 KiB on 2026-10-25. These are not measurements produced by the integration; Core integration measurement remains unverified.
 - No production HA files, databases, YAML, retention, indexes, PR #19, exclusions, or backups were modified.
 - No automation that purges, shrinks or repairs DBs. No high-rate sensors; all measurements in own local SQLite, not in Influx. No installed custom sidebar registration; the separate sidebar dashboard is created through supported Home Assistant UI.
