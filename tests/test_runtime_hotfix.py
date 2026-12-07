@@ -40,8 +40,6 @@ def _load_runtime(monkeypatch):
     core.HomeAssistant = object
     core.callback = lambda func: func
     helpers = types.ModuleType("homeassistant.helpers")
-    aiohttp_client = types.ModuleType("homeassistant.helpers.aiohttp_client")
-    aiohttp_client.async_get_clientsession = lambda hass: object()
     event = types.ModuleType("homeassistant.helpers.event")
     event.async_track_time_change = lambda *args, **kwargs: (lambda: None)
     entity_registry = types.ModuleType("homeassistant.helpers.entity_registry")
@@ -56,7 +54,6 @@ def _load_runtime(monkeypatch):
         "homeassistant.components.http": http,
         "homeassistant.core": core,
         "homeassistant.helpers": helpers,
-        "homeassistant.helpers.aiohttp_client": aiohttp_client,
         "homeassistant.helpers.event": event,
         "homeassistant.helpers.entity_registry": entity_registry,
     }
@@ -137,7 +134,7 @@ def _samples(runtime, hour, *, free=20 * GIB, recorder=2 * GIB,
 
 
 def _unavailable_influx(runtime):
-    async def get_usage(session, slug):
+    async def get_usage(hass, slug):
         return types.SimpleNamespace(
             size=None, status="unavailable",
             detail="HA Core Supervisor API unavailable")

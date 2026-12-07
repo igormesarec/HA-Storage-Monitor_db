@@ -26,6 +26,8 @@ jobs:
         run: python -m pytest -q tests
       - name: Check dashboard JavaScript
         run: node --check custom_components/ha_storage_monitor/frontend/storage-monitor-card.js
+      - name: Check read-only capability probe shell syntax
+        run: bash -n capability-probe.sh
       - name: Install frontend test dependencies
         run: pnpm install --frozen-lockfile
       - name: Run frontend DOM tests

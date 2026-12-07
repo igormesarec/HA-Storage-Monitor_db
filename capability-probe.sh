@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# READ ONLY. Single host disk-usage GET. Token never printed or written to disk.
-# Run from Terminal & SSH ONLY with explicit owner approval. Its token may have
-# less permission than Core's; failure here is not conclusive for Core.
+# READ ONLY. Single host disk-usage GET over the supported Supervisor socket.
+# This standalone diagnostic is never invoked by the integration. Terminal &
+# SSH is a separate app and normally cannot see Home Assistant Core's socket;
+# in that context the script exits without making a request.
 set -eu
-if [ -z "${SUPERVISOR_TOKEN:-}" ]; then
-  printf '%s\n' 'Supervisor token not available in this terminal; no request sent.'
+if [ -z "${SUPERVISOR_SOCKET:-}" ] || [ ! -S "$SUPERVISOR_SOCKET" ]; then
+  printf '%s\n' 'Supervisor socket unavailable in this app context; no request sent.'
   exit 2
 fi
 if ! command -v jq >/dev/null 2>&1; then
   printf '%s\n' 'jq not available; no request sent. Install nothing automatically.'
   exit 2
 fi
-output="$(printf 'Authorization: Bearer %s\n' "$SUPERVISOR_TOKEN" | curl -sS --max-time 70 --write-out '\nHTTP_CODE=%{http_code}' \
-  -H @- \
-  'http://supervisor/host/disks/default/usage?max_depth=2')" || {
+output="$(curl -sS --max-time 70 --write-out '\nHTTP_CODE=%{http_code}' \
+  --unix-socket "$SUPERVISOR_SOCKET" \
+  'http://localhost/host/disks/default/usage?max_depth=2')" || {
   printf '%s\n' 'Read-only Supervisor probe failed (timeout or connection).'; exit 1;
 }
 code="${output##*HTTP_CODE=}"

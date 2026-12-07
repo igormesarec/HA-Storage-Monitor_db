@@ -5,8 +5,18 @@ from ha_storage_monitor.sources import (
 from ha_storage_monitor.supervisor import extract_addon_usage
 from ha_storage_monitor.writers import collect_writer_window
 from pathlib import Path
+from dataclasses import dataclass
 import pytest
 import sqlite3
+
+
+@dataclass(frozen=True)
+class FakeDiskUsage:
+    """Strict attribute-only stand-in for aiohasupervisor.models.DiskUsage."""
+
+    id: str
+    used_bytes: int
+    children: list["FakeDiskUsage"] | None = None
 
 
 def test_local_files_and_missing_sidecars(tmp_path):
@@ -29,15 +39,19 @@ def test_readonly_generic_sqlite_discovery(tmp_path):
 
 
 def test_permission_scope_influx_exact_subtree():
-    payload={'result':'ok','data':{'children':[
-        {'id':'addons_data','used_bytes':1000,'children':[
-            {'id':'a0d7b954_influxdb','used_bytes':301},
-            {'id':'different_addon','used_bytes':699}]}]}}
+    payload=FakeDiskUsage("default",1000,[
+        FakeDiskUsage("addons_data",1000,[
+            FakeDiskUsage("a0d7b954_influxdb",301),
+            FakeDiskUsage("different_addon",699)])])
     x=extract_addon_usage(payload,'a0d7b954_influxdb')
     assert x.size==301 and x.status=='ok'
     assert extract_addon_usage(payload,'unknown').size is None
-    assert extract_addon_usage({'result':'ok','data':{'children':[{'id':'addons_data','used_bytes':1000}]}},'a0d7b954_influxdb').status=='unavailable'
-    assert extract_addon_usage({'result':'error'},'a0d7b954_influxdb').status=='unavailable'
+    assert extract_addon_usage(
+        FakeDiskUsage("default",1000,[FakeDiskUsage("addons_data",1000)]),
+        'a0d7b954_influxdb').status=='unavailable'
+    assert extract_addon_usage(
+        FakeDiskUsage("default",1000,None),
+        'a0d7b954_influxdb').status=='unavailable'
 
 
 def test_writer_query_uses_index_and_returns_counts(tmp_path):
@@ -62,18 +76,21 @@ def test_missing_index_refuses_expensive_full_scan(tmp_path):
 
 
 def test_new_supervisor_v2_apps_data_key():
-    data={'data':{'children':[{'id':'apps_data','children':[{'id':'a0d7b954_influxdb','used_bytes':9876}]}]}}
+    data=FakeDiskUsage("default",9876,[FakeDiskUsage(
+        "apps_data",9876,[FakeDiskUsage("a0d7b954_influxdb",9876)])])
     assert extract_addon_usage(data,'a0d7b954_influxdb').size==9876
 
 
 def test_supervisor_malformed_or_ambiguous_usage_fails_closed():
     slug='a0d7b954_influxdb'
-    assert extract_addon_usage({'data':{'children':'bad'}},slug).status=='unavailable'
-    assert extract_addon_usage({'data':{'children':[{'id':'apps_data','children':'bad'}]}},slug).status=='unavailable'
-    boolean={'data':{'children':[{'id':'apps_data','children':[{'id':slug,'used_bytes':True}]}]}}
+    assert extract_addon_usage(FakeDiskUsage("default",1,None),slug).status=='unavailable'
+    malformed=FakeDiskUsage("default",1,[FakeDiskUsage("apps_data",1,None)])
+    assert extract_addon_usage(malformed,slug).status=='unavailable'
+    boolean=FakeDiskUsage("default",1,[FakeDiskUsage(
+        "apps_data",1,[FakeDiskUsage(slug,True)])])
     assert extract_addon_usage(boolean,slug).size is None
-    duplicate={'data':{'children':[{'id':'apps_data','children':[
-        {'id':slug,'used_bytes':1},{'id':'path/'+slug,'used_bytes':2}]}]}}
+    duplicate=FakeDiskUsage("default",3,[FakeDiskUsage("apps_data",3,[
+        FakeDiskUsage(slug,1),FakeDiskUsage('path/'+slug,2)])])
     assert extract_addon_usage(duplicate,slug).status=='unavailable'
 
 

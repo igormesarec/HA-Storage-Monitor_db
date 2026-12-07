@@ -247,8 +247,8 @@ class SnapshotDB:
                                        abandoned_after: int) -> bool:
         """Durably finish an abandoned reservation as ``interrupted``.
 
-        A two-minute grace exceeds the Supervisor HTTP client's 65-second
-        total timeout.  Recent reservations therefore remain ``in_progress``
+        A two-minute grace avoids treating a legitimately running client call
+        as abandoned. Recent reservations therefore remain ``in_progress``
         during a legitimate request or an immediate Home Assistant restart.
         """
         row = db.execute("""SELECT value FROM metadata
